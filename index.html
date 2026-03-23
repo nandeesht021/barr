@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Smart Food Scanner</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/quagga/0.12.1/quagga.min.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', sans-serif;
+            text-align: center;
+            transition: 0.4s;
+        }
+
+        /* THEMES */
+        .safe {
+            background: #0f172a;
+            color: #22c55e;
+        }
+
+        .moderate {
+            background: #1e293b;
+            color: #facc15;
+        }
+
+        .danger {
+            background: #2b0000;
+            color: #ff4d4d;
+        }
+
+        /* CARD */
+        .card {
+            background: rgba(255, 255, 255, 0.05);
+            margin: 20px auto;
+            padding: 20px;
+            border-radius: 20px;
+            width: 90%;
+            max-width: 400px;
+            backdrop-filter: blur(10px);
+        }
+
+        /* IMAGE */
+        img {
+            width: 150px;
+            border-radius: 15px;
+            margin: 10px 0;
+        }
+
+        /* INPUT */
+        input {
+            padding: 10px;
+            width: 220px;
+            border-radius: 10px;
+            border: none;
+        }
+
+        /* BUTTON */
+        button {
+            padding: 10px 15px;
+            margin: 5px;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        /* BADGE */
+        .badge {
+            padding: 8px 15px;
+            border-radius: 20px;
+            display: inline-block;
+            margin-top: 10px;
+        }
+
+        /* WARNINGS */
+        .warning {
+            margin-top: 10px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+<body class="safe">
+
+    <h1>🥗 Smart Food Scanner</h1>
+
+    <div id="scanner"></div>
+    <button onclick="startScanner()">📷 Scan</button>
+
+    <h3>OR</h3>
+    <input type="text" id="manualInput" placeholder="Enter barcode">
+    <button onclick="manualSearch()">Search</button>
+
+    <div class="card">
+        <h2 id="productName">Product: ---</h2>
+        <img id="productImage" style="display:none;">
+        <div id="badge" class="badge"></div>
+        <h3>Score: <span id="score">--</span></h3>
+        <div id="warnings" class="warning"></div>
+    </div>
+
+    <script>
+
+        function startScanner() {
+            Quagga.init({
+                inputStream: {
+                    type: "LiveStream",
+                    target: document.querySelector('#scanner'),
+                    constraints: { facingMode: "environment" }
+                },
+                decoder: { readers: ["ean_reader", "code_128_reader"] }
+            }, function (err) {
+                if (!err) Quagga.start();
+            });
+
+            Quagga.onDetected(res => {
+                processBarcode(res.codeResult.code);
+                Quagga.stop();
+            });
+        }
+
+        function manualSearch() {
+            let code = document.getElementById("manualInput").value;
+            if (!code) return alert("Enter barcode");
+            processBarcode(code);
+        }
+
+        async function processBarcode(code) {
+            let res = await fetch(`https://world.openfoodfacts.org/api/v0/product/${code}.json`);
+            let data = await res.json();
+
+            if (data.status !== 1) return alert("Product not found");
+
+            let p = data.product;
+
+            document.getElementById("productName").innerText = p.product_name || "Unknown";
+
+            /* IMAGE */
+            if (p.image_url) {
+                let img = document.getElementById("productImage");
+                img.src = p.image_url;
+                img.style.display = "block";
+            }
+
+            let score = calculateScore(p);
+            document.getElementById("score").innerText = score + "/10";
+
+            setTheme(score);
+            setBadge(score);
+            setWarnings(p);
+        }
+
+        /* SCORE */
+        function calculateScore(p) {
+            let score = 5;
+            let n = p.nutriments || {};
+
+            if ((n.sugars_100g || 0) < 5) score += 2;
+            if ((n.sugars_100g || 0) > 15) score -= 2;
+
+            if ((n.fat_100g || 0) < 10) score += 2;
+            if ((n.fat_100g || 0) > 20) score -= 2;
+
+            return Math.max(1, Math.min(10, score));
+        }
+
+        /* THEME */
+        function setTheme(score) {
+            if (score >= 7) document.body.className = "safe";
+            else if (score >= 5) document.body.className = "moderate";
+            else document.body.className = "danger";
+        }
+
+        /* BADGE */
+        function setBadge(score) {
+            let badge = document.getElementById("badge");
+
+            if (score >= 7) {
+                badge.innerText = "Healthy ✅";
+                badge.style.background = "#14532d";
+            } else if (score >= 5) {
+                badge.innerText = "Moderate ⚠️";
+                badge.style.background = "#854d0e";
+            } else {
+                badge.innerText = "Avoid ❌";
+                badge.style.background = "#7f1d1d";
+            }
+        }
+
+        /* WARNINGS */
+        function setWarnings(p) {
+            let n = p.nutriments || {};
+            let text = "";
+
+            if ((n.sugars_100g || 0) > 15) text += "⚠️ High Sugar<br>";
+            if ((n.fat_100g || 0) > 20) text += "⚠️ High Fat<br>";
+
+            document.getElementById("warnings").innerHTML = text;
+        }
+
+    </script>
+
+</body>
+
+</html>
